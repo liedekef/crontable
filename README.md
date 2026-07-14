@@ -32,8 +32,8 @@ Table Cron solves this by storing each event as its own row in a dedicated datab
 
 ## Requirements
 
-- WordPress 5.2+
-- PHP 7.4+
+- WordPress 6+
+- PHP 8+
 - MySQL 5.7+ or MariaDB 10.2+
 
 ## Installation
