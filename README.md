@@ -11,7 +11,7 @@ WordPress stores all scheduled cron events in a single serialized row in `wp_opt
 - **Performance** — the entire cron array is loaded and rewritten on every schedule/unschedule operation.
 - **Unreliable deletion** — garbage collection of expired transients and old posts depends on cron events that may be silently lost.
 
-Table Cron solves this by storing each event as its own row in a dedicated database table.
+Table Cron tries to solve this by storing each event as its own row in a dedicated database table. See also https://core.trac.wordpress.org/ticket/57271
 
 ## How it works
 
