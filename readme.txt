@@ -33,20 +33,6 @@ Table Cron solves this by intercepting all cron operations via the official `pre
 2. Activate the plugin through the Plugins menu.
 3. Existing cron events are automatically migrated into the table.
 
-== Frequently Asked Questions ==
-
-= What happens when I deactivate the plugin? =
-
-All events are migrated back to the `wp_options` cron row and the database table is dropped. No data is lost.
-
-= Does this work with multisite? =
-
-Yes. On non-multisite installs, `wp_update_user_counts` is also listed as a core hook.
-
-= Can I delete WordPress core cron events? =
-
-No. Core events (like `wp_version_check`, `wp_update_plugins`, etc.) are locked in the admin UI to prevent accidental deletion.
-
 == Changelog ==
 
 = 1.0.0 =
