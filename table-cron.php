@@ -48,20 +48,25 @@ function table_cron_create_table() {
         last_run      BIGINT UNSIGNED DEFAULT NULL,
         PRIMARY KEY  (id),
         KEY idx_hook_args  (hook, args_hash),
-        KEY idx_scheduled  (timestamp)
+        KEY idx_scheduled  (timestamp),
+        UNIQUE KEY uniq_hook_args_ts (hook(191), args_hash, timestamp)
     ) {$charset};";
 
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta( $sql );
 
-    $created = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+    $created = ( $wpdb->get_var(
+        $wpdb->prepare( 'SHOW TABLES LIKE %s', $table )
+    ) === $table );
 
     if ( $created ) {
+        // set the instanciated table_ready var to true
+        Table_Cron::instance()->set_table_ready( true );
         table_cron_migrate_from_option();
         update_option( 'table_cron_version', TABLE_CRON_VERSION );
     }
 
-    return (bool) $created;
+    return $created;
 }
 
 /*
@@ -132,9 +137,10 @@ function table_cron_migrate_from_option() {
         $wpdb->insert( $table, $row );
     }
 
-    // option and so WP core does not complain about a missing option.
-    // We can't call update_option on cron here since that would interfere
-    // with our filters
+    // Leave a minimal placeholder in the legacy `cron` option so WP core
+    // does not complain about a missing option. We can't call update_option()
+    // here since that would go through our own pre_update_option_cron filter
+    // and try to sync back into the table we're still migrating into.
     $wpdb->update(
         $wpdb->options,
         array( 'option_value' => serialize( array( 'version' => 2 ) ) ),
@@ -251,6 +257,15 @@ class Table_Cron {
     }
 
     /*
+     * Set the cached table-existence flag directly.
+     *
+     * @param bool $ready Whether the table is known to exist right now.
+     */
+    public function set_table_ready( $ready ) {
+        $this->table_ready = (bool) $ready;
+    }
+
+    /*
      * Intercept wp_schedule_single_event() and wp_schedule_event().
      *
      * @param null|bool|WP_Error $pre      Existing filter value (null = proceed).
@@ -343,7 +358,23 @@ class Table_Cron {
             array( '%s', '%d', '%s', '%d', '%s', '%s' )
         );
 
-        return $result ? true : false;
+        if ( false === $result ) {
+            // The SELECT-based duplicate check above is not atomic with this
+            // INSERT, so a concurrent request can slip through it. The
+            // uniq_hook_args_ts key catches that race at the DB level; treat
+            // a duplicate-key failure the same as a detected duplicate.
+            if ( $wpdb->last_error && false !== stripos( $wpdb->last_error, 'Duplicate entry' ) ) {
+                return $wp_error
+                    ? new WP_Error( 'duplicate_event', __( 'A duplicate event already exists.' ) )
+                    : false;
+            }
+
+            return $wp_error
+                ? new WP_Error( 'db_insert_error', __( 'Could not schedule the event.' ) )
+                : false;
+        }
+
+        return true;
     }
 
     /*
@@ -438,7 +469,7 @@ class Table_Cron {
 
         // If the old row was not found (maybe already deleted), insert a new one.
         if ( 0 === $updated ) {
-            $wpdb->insert(
+            $inserted = $wpdb->insert(
                 $this->table,
                 array(
                     'hook'         => $hook,
@@ -451,6 +482,17 @@ class Table_Cron {
                 ),
                 array( '%s', '%d', '%s', '%d', '%s', '%s', '%d' )
             );
+
+            // A concurrent reschedule may have already inserted the same
+            // (hook, args_hash, new_ts) row and hit uniq_hook_args_ts first;
+            // that row satisfies what we were trying to do, so it's not an
+            // error, just a race we lost harmlessly.
+            if ( false === $inserted
+                && ! ( $wpdb->last_error && false !== stripos( $wpdb->last_error, 'Duplicate entry' ) ) ) {
+                return $wp_error
+                    ? new WP_Error( 'db_insert_error', __( 'Could not reschedule the event.' ) )
+                    : false;
+            }
         }
 
         return true;
@@ -781,9 +823,6 @@ class Table_Cron {
 
         unset( $cron['version'] );
 
-        // Clear existing rows.
-        $wpdb->query( "TRUNCATE TABLE {$this->table}" );
-
         $rows = array();
 
         foreach ( $cron as $timestamp => $hooks ) {
@@ -811,9 +850,29 @@ class Table_Cron {
             }
         }
 
+        // TRUNCATE auto-commits and isn't transactional, which would leave a
+        // window where a concurrent get_option('cron')/pre_option_cron read
+        // sees an empty table. Use DELETE inside an explicit transaction
+        // instead so other connections keep seeing the old data until COMMIT.
+        // This relies on the table using a transactional engine (InnoDB,
+        // which is the MySQL/MariaDB default dbDelta() will pick up here).
+        $wpdb->query( 'START TRANSACTION' );
+
+        $wpdb->query( "DELETE FROM {$this->table}" );
+
         foreach ( $rows as $row ) {
-            $wpdb->insert( $this->table, $row );
+            $inserted = $wpdb->insert( $this->table, $row );
+
+            if ( false === $inserted
+                && ! ( $wpdb->last_error && false !== stripos( $wpdb->last_error, 'Duplicate entry' ) ) ) {
+                // A genuine DB error (not just a benign duplicate-key hit) —
+                // roll back rather than leave the table partially rebuilt.
+                $wpdb->query( 'ROLLBACK' );
+                return;
+            }
         }
+
+        $wpdb->query( 'COMMIT' );
     }
 
     /* ------------------------------------------------------------------
@@ -937,8 +996,9 @@ function table_cron_admin_page() {
 
     echo '</tbody></table>';
 
-    echo '<p class="description">' . esc_html__( sprintf(
-        '%d total tasks. Overdue tasks have passed their scheduled execution time.',
+    echo '<p class="description">' . esc_html( sprintf(
+        /* translators: %d: number of scheduled cron tasks. */
+        __( '%d total tasks. Overdue tasks have passed their scheduled execution time.', 'table-cron' ),
         count( $tasks )
     ) ) . '</p>';
 
