@@ -907,7 +907,6 @@ function table_cron_admin_page() {
 
     echo '<table class="wp-list-table widefat fixed striped">';
     echo '<thead><tr>';
-    echo '<th>' . esc_html__( 'ID', 'table-cron' ) . '</th>';
     echo '<th>' . esc_html__( 'Hook', 'table-cron' ) . '</th>';
     echo '<th>' . esc_html__( 'Scheduled For (UTC)', 'table-cron' ) . '</th>';
     echo '<th>' . esc_html__( 'Schedule', 'table-cron' ) . '</th>';
@@ -919,16 +918,10 @@ function table_cron_admin_page() {
     foreach ( $tasks as $task ) {
         $ts      = (int) $task->timestamp;
         $overdue = $ts <= $now;
-        $core    = in_array( $task->hook, $core_hooks, true );
         $class   = $overdue ? 'table-cron-overdue' : '';
 
         echo '<tr class="' . esc_attr( $class ) . '">';
-        echo '<td>' . esc_html( $task->id ) . '</td>';
-        echo '<td><code>' . esc_html( $task->hook ) . '</code>';
-        if ( $core ) {
-            echo ' <span class="dashicons dashicons-lock" style="color:#999" title="' . esc_attr__( 'WordPress core event', 'table-cron' ) . '"></span>';
-        }
-        echo '</td>';
+        echo '<td><code>' . esc_html( $task->hook ) . '</code></td>';
         echo '<td>' . esc_html( gmdate( 'Y-m-d H:i:s', $ts ) );
         if ( $overdue ) {
             echo ' <span style="color:#a00">(' . esc_html__( 'overdue', 'table-cron' ) . ')</span>';
