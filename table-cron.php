@@ -1063,6 +1063,13 @@ function table_cron_deactivate() {
         array( '%s' ), array( '%s' )
     );
 
+    // The Table_Cron singleton was already instantiated earlier in this
+    // request and may have cached table_ready = true. Without this, a
+    // later filter call in the same request (e.g. _wp_cron() on
+    // 'shutdown') would still trust that stale cache and query the table
+    // we just dropped causing a minor php error upon deactivation.
+    Table_Cron::instance()->set_table_ready( false );
+
     // Drop the table.
     $wpdb->query( "DROP TABLE IF EXISTS {$table}" );
 
