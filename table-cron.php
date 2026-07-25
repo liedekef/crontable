@@ -930,6 +930,37 @@ class Table_Cron {
 }
 
 /* =========================================================================
+ * Core Cron Protection
+ * ========================================================================= */
+
+/**
+ * Return WP core cron hooks that should not be deletable.
+ *
+ * @return array Hook names.
+ */
+function table_cron_get_core_hooks() {
+	$hooks = array(
+		'wp_update_plugins',
+		'wp_update_themes',
+		'wp_version_check',
+		'wp_scheduled_delete',
+		'update_network_counts',
+		'wp_scheduled_auto_draft_delete',
+		'delete_expired_transients',
+		'wp_privacy_delete_old_export_files',
+		'recovery_mode_clean_expired_keys',
+		'wp_site_health_scheduled_check',
+		'wp_https_detection',
+	);
+
+	if ( ! is_multisite() ) {
+		$hooks[] = 'wp_update_user_counts';
+	}
+
+    return $hooks;
+}
+
+/* =========================================================================
  * Admin Tools Page (optional — lists all cron tasks)
  * =========================================================================
  */
@@ -949,7 +980,43 @@ function table_cron_admin_page() {
 
     $table = $wpdb->prefix . TABLE_CRON_TABLE;
 
+    $core_hooks = table_cron_get_core_hooks();
     $schedules  = wp_get_schedules();
+
+	// Handle bulk actions.
+	if ( isset( $_POST['table_cron_action'] ) && check_admin_referer( 'table_cron_bulk' ) ) {
+		$action = sanitize_text_field( wp_unslash( $_POST['table_cron_action'] ) );
+		$ids    = isset( $_POST['task_ids'] ) ? array_map( 'absint', (array) $_POST['task_ids'] ) : array();
+
+		if ( ! empty( $ids ) && 'delete' === $action ) {
+
+			// Look up hooks for the selected IDs and exclude core hooks.
+			$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+			$selected = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT id, hook FROM {$table} WHERE id IN ($placeholders)",
+					...$ids
+				)
+			);
+
+			$deletable = array();
+			foreach ( $selected as $row ) {
+				if ( ! in_array( $row->hook, $core_hooks, true ) ) {
+					$deletable[] = (int) $row->id;
+				}
+			}
+
+			if ( ! empty( $deletable ) ) {
+				$del_placeholders = implode( ',', array_fill( 0, count( $deletable ), '%d' ) );
+				$wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM {$table} WHERE id IN ($del_placeholders)",
+						...$deletable
+					)
+				);
+			}
+		}
+	}
 
     $tasks = $wpdb->get_results( "SELECT * FROM {$table} ORDER BY timestamp ASC" );
     $now   = time();
@@ -964,8 +1031,12 @@ function table_cron_admin_page() {
         return;
     }
 
+    echo '<form method="post">';
+	wp_nonce_field( 'table_cron_bulk' );
     echo '<table class="wp-list-table widefat fixed striped">';
     echo '<thead><tr>';
+    echo '<td style="width:30px"><input type="checkbox" id="cb-select-all" /></td>';
+    echo '<th style="width:30px">' . esc_html__( 'ID', 'table-cron' ) . '</th>';
     echo '<th>' . esc_html__( 'Hook', 'table-cron' ) . '</th>';
     echo '<th>' . esc_html__( 'Scheduled For (UTC)', 'table-cron' ) . '</th>';
     echo '<th>' . esc_html__( 'Schedule', 'table-cron' ) . '</th>';
@@ -978,9 +1049,21 @@ function table_cron_admin_page() {
         $ts      = (int) $task->timestamp;
         $overdue = $ts <= $now;
         $class   = $overdue ? 'table-cron-overdue' : '';
+        $core    = in_array( $task->hook, $core_hooks, true );
 
         echo '<tr class="' . esc_attr( $class ) . '">';
-        echo '<td><code>' . esc_html( $task->hook ) . '</code></td>';
+        echo '<tr class="' . esc_attr( $class ) . '">';
+		if ( $core ) {
+			echo '<td><input type="checkbox" disabled="disabled" title="' . esc_attr__( 'WordPress core event — cannot be deleted.', 'table-cron' ) . '" /></td>';
+		} else {
+			echo '<td><input type="checkbox" name="task_ids[]" value="' . esc_attr( $task->id ) . '" /></td>';
+		}
+        echo '<td>' . esc_html( $task->id ) . '</td>';
+        echo '<td><code>' . esc_html( $task->hook ) . '</code>';
+		if ( $core ) {
+			echo ' <span class="dashicons dashicons-lock" style="color:#999" title="' . esc_attr__( 'WordPress core event', 'table-cron' ) . '"></span>';
+		}
+		echo '</td>';
         echo '<td>' . esc_html( gmdate( 'Y-m-d H:i:s', $ts ) );
         if ( $overdue ) {
             echo ' <span style="color:#a00">(' . esc_html__( 'overdue', 'table-cron' ) . ')</span>';
@@ -1002,6 +1085,14 @@ function table_cron_admin_page() {
         count( $tasks )
     ) ) . '</p>';
 
+    echo '<div style="margin-top:10px">';
+	echo '<select name="table_cron_action">';
+	echo '<option value="delete">' . esc_html__( 'Delete Selected', 'table-cron' ) . '</option>';
+	echo '</select> ';
+	echo '<input type="submit" class="button" value="' . esc_attr__( 'Apply', 'table-cron' ) . '" />';
+	echo '</div>';
+
+	echo '</form>';
     echo '</div>';
 }
 
