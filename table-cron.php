@@ -21,17 +21,17 @@ defined( 'ABSPATH' ) || exit;
 define( 'TABLE_CRON_VERSION', '1.0.0' );
 define( 'TABLE_CRON_TABLE', 'cron' );
 
+/* =========================================================================
+ * Table Creation / Migration
+ * =========================================================================
+ */
+
 /*
  * Safely unserialize data without allowing object instantiation.
  */
 function table_cron_unserialize( $data ) {
     return is_serialized( $data ) ? unserialize( $data, array( 'allowed_classes' => false ) ) : $data;
 }
-
-/* =========================================================================
- * Table Creation / Migration
- * =========================================================================
- */
 
 /*
  * Create the cron tasks table and migrate any existing option-based events.
@@ -352,34 +352,32 @@ class Table_Cron {
                 : false;
         }
 
-        // NULLIF(..., 0) on interval_sec assumes 0 is never a real interval
-        // (no core or custom wp_get_schedules() entry has a 0-second
-        // interval — recurrence with interval 0 is meaningless), so
-        // coercing 0/'' to SQL NULL here is safe rather than accidental.
-        $result = $wpdb->query(
-            $wpdb->prepare(
-                "INSERT INTO {$this->table} (hook, timestamp, schedule, interval_sec, args, args_hash)
-                VALUES (%s, %d, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s)
-                ON DUPLICATE KEY UPDATE id = id",
-                $hook,
-                (int) $event->timestamp,
-                $schedule ?? '',
-                $interval ?? 0,
-                maybe_serialize( $args ),
-                $key
-            )
+        $result = $wpdb->insert(
+            $this->table,
+            array(
+                'hook'         => $hook,
+                'timestamp'    => (int) $event->timestamp,
+                'schedule'     => $schedule,
+                'interval_sec' => $interval,
+                'args'         => maybe_serialize( $args ),
+                'args_hash'    => $key,
+            ),
+            array( '%s', '%d', '%s', '%d', '%s', '%s' )
         );
 
         if ( false === $result ) {
+            // The SELECT-based duplicate check above is not atomic with this
+            // INSERT, so a concurrent request can slip through it. The
+            // uniq_hook_args_ts key catches that race at the DB level; treat
+            // a duplicate-key failure the same as a detected duplicate.
+            if ( $wpdb->last_error && false !== stripos( $wpdb->last_error, 'Duplicate entry' ) ) {
+                return $wp_error
+                    ? new WP_Error( 'duplicate_event', __( 'A duplicate event already exists.' ) )
+                    : false;
+            }
+
             return $wp_error
                 ? new WP_Error( 'db_insert_error', __( 'Could not schedule the event.' ) )
-                : false;
-        }
-
-        // affected_rows=0 means a row with the same unique key already existed.
-        if ( 0 === $wpdb->rows_affected ) {
-            return $wp_error
-                ? new WP_Error( 'duplicate_event', __( 'A duplicate event already exists.' ) )
                 : false;
         }
 
@@ -478,32 +476,26 @@ class Table_Cron {
 
         // If the old row was not found (maybe already deleted), insert a new one.
         if ( 0 === $updated ) {
-            // A concurrent reschedule may have already inserted the same
-            // (hook, args_hash, new_ts) row via uniq_hook_args_ts before we
-            // got here. Rather than insert-then-inspect-the-error (which
-            // depended on matching driver/locale-specific error text),
-            // fold the collision into the statement itself: ON DUPLICATE
-            // KEY UPDATE means this can never fail on the unique key —
-            // it just becomes the update we wanted in the first place.
-            $inserted = $wpdb->query(
-                $wpdb->prepare(
-                    "INSERT INTO {$this->table} (hook, timestamp, schedule, interval_sec, args, args_hash, last_run)
-                    VALUES (%s, %d, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s, %d)
-                    ON DUPLICATE KEY UPDATE
-                        last_run = VALUES(last_run)",
-                    $hook,
-                    $new_ts,
-                    $schedule ?? '',
-                    $interval ?? 0,
-                    maybe_serialize( $args ),
-                    $key,
-                    $now
-                )
+            $inserted = $wpdb->insert(
+                $this->table,
+                array(
+                    'hook'         => $hook,
+                    'timestamp'    => $new_ts,
+                    'schedule'     => $schedule,
+                    'interval_sec' => $interval,
+                    'args'         => maybe_serialize( $args ),
+                    'args_hash'    => $key,
+                    'last_run'     => $now,
+                ),
+                array( '%s', '%d', '%s', '%d', '%s', '%s', '%d' )
             );
 
-            // Only a genuine query failure is an error now; a unique-key
-            // collision is handled above and always succeeds.
-            if ( false === $inserted ) {
+            // A concurrent reschedule may have already inserted the same
+            // (hook, args_hash, new_ts) row and hit uniq_hook_args_ts first;
+            // that row satisfies what we were trying to do, so it's not an
+            // error, just a race we lost harmlessly.
+            if ( false === $inserted
+                && ! ( $wpdb->last_error && false !== stripos( $wpdb->last_error, 'Duplicate entry' ) ) ) {
                 return $wp_error
                     ? new WP_Error( 'db_insert_error', __( 'Could not reschedule the event.' ) )
                     : false;
@@ -865,99 +857,29 @@ class Table_Cron {
             }
         }
 
-        // Core WP maintenance hooks are never treated as stale here, even
-        // if the incoming array omits them. This mirrors the same
-        // protection the admin UI already applies (table_cron_get_core_hooks()
-        // rows can't be bulk-deleted there either) — a third-party plugin
-        // writing an incomplete cron array via the legacy update_option('cron')
-        // path shouldn't be able to silently unschedule core housekeeping.
-        $core_hooks = table_cron_get_core_hooks();
+        // TRUNCATE auto-commits and isn't transactional, which would leave a
+        // window where a concurrent get_option('cron')/pre_option_cron read
+        // sees an empty table. Use DELETE inside an explicit transaction
+        // instead so other connections keep seeing the old data until COMMIT.
+        // This relies on the table using a transactional engine (InnoDB,
+        // which is the MySQL/MariaDB default dbDelta() will pick up here).
+        $wpdb->query( 'START TRANSACTION' );
 
-        if ( empty( $rows ) ) {
-            $deleted = $wpdb->query(
-                $wpdb->prepare(
-                    "DELETE FROM {$this->table} WHERE hook NOT IN (" . implode( ', ', array_fill( 0, count( $core_hooks ), '%s' ) ) . ')',
-                    $core_hooks
-                )
-            );
-
-            if ( false === $deleted ) {
-                error_log( 'table-cron: failed to clear cron table on empty sync: ' . $wpdb->last_error );
-            }
-
-            return;
-        }
-
-        // Upsert each row. The unique key prevents duplicates atomically.
-        // (NULLIF(..., 0) on interval_sec assumes 0 is never a real
-        // interval — see the same coercion in filter_schedule_event().)
-        $failed = 0;
+        $wpdb->query( "DELETE FROM {$this->table}" );
 
         foreach ( $rows as $row ) {
-            $result = $wpdb->query(
-                $wpdb->prepare(
-                    "INSERT INTO {$this->table} (hook, timestamp, schedule, interval_sec, args, args_hash)
-                    VALUES (%s, %d, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s)
-                    ON DUPLICATE KEY UPDATE
-                        schedule = VALUES(schedule),
-                        interval_sec = VALUES(interval_sec),
-                        args = VALUES(args)",
-                    $row['hook'],
-                    $row['timestamp'],
-                    $row['schedule'] ?? '',
-                    $row['interval_sec'] ?? 0,
-                    $row['args'],
-                    $row['args_hash']
-                )
-            );
+            $inserted = $wpdb->insert( $this->table, $row );
 
-            if ( false === $result ) {
-                ++$failed;
+            if ( false === $inserted
+                && ! ( $wpdb->last_error && false !== stripos( $wpdb->last_error, 'Duplicate entry' ) ) ) {
+                // A genuine DB error (not just a benign duplicate-key hit) —
+                // roll back rather than leave the table partially rebuilt.
+                $wpdb->query( 'ROLLBACK' );
+                return;
             }
         }
 
-        if ( $failed > 0 ) {
-            // Not fatal to the sync as a whole — a bad row shouldn't block
-            // the rest from being written — but worth surfacing, since a
-            // silently-dropped row here means an event that should exist
-            // never actually gets scheduled.
-            error_log( sprintf( 'table-cron: %d row(s) failed to upsert during cron sync: %s', $failed, $wpdb->last_error ) );
-        }
-
-        // Remove stale rows that are no longer in the incoming set, except
-        // core hooks (see comment above).
-        //
-        // NOTE: a row-constructor NOT IN (...) generally can't use the
-        // uniq_hook_args_ts index in MySQL and falls back to a full table
-        // scan — fine at normal cron volumes (tens/low hundreds of rows),
-        // but if this table ever holds many thousands of rows (e.g. bulk
-        // one-off event imports) this scan runs on every single
-        // update_option('cron') call and would be worth revisiting, e.g.
-        // by chunking $rows or switching to a temp-table anti-join.
-        $tuples = array();
-        $params = array();
-        foreach ( $rows as $row ) {
-            $tuples[] = '(%s, %s, %d)';
-            $params[] = $row['hook'];
-            $params[] = $row['args_hash'];
-            $params[] = $row['timestamp'];
-        }
-
-        $placeholders       = implode( ', ', $tuples );
-        $core_placeholders  = implode( ', ', array_fill( 0, count( $core_hooks ), '%s' ) );
-
-        $deleted = $wpdb->query(
-            $wpdb->prepare(
-                "DELETE FROM {$this->table}
-                WHERE hook NOT IN ({$core_placeholders})
-                AND (hook, args_hash, timestamp) NOT IN ({$placeholders})",
-                array_merge( $core_hooks, $params )
-            )
-        );
-
-        if ( false === $deleted ) {
-            error_log( 'table-cron: failed to remove stale rows during cron sync: ' . $wpdb->last_error );
-        }
+        $wpdb->query( 'COMMIT' );
     }
 
     /* ------------------------------------------------------------------
@@ -1073,8 +995,6 @@ function table_cron_admin_page() {
 		$action = sanitize_text_field( wp_unslash( $_POST['table_cron_action'] ) );
 		$ids    = isset( $_POST['task_ids'] ) ? array_map( 'absint', (array) $_POST['task_ids'] ) : array();
 
-		$deletable = array();
-
 		if ( ! empty( $ids ) && 'delete' === $action ) {
 
 			// Look up hooks for the selected IDs and exclude core hooks.
@@ -1086,6 +1006,7 @@ function table_cron_admin_page() {
 				)
 			);
 
+			$deletable = array();
 			foreach ( $selected as $row ) {
 				if ( ! in_array( $row->hook, $core_hooks, true ) ) {
 					$deletable[] = (int) $row->id;
@@ -1101,29 +1022,6 @@ function table_cron_admin_page() {
 					)
 				);
 			}
-		}
-
-		// Redirect after processing so a page refresh doesn't resubmit the
-		// same bulk action (classic POST/redirect/GET pattern).
-		wp_safe_redirect(
-			add_query_arg(
-				array( 'table_cron_deleted' => count( $deletable ) ),
-				remove_query_arg( array( 'table_cron_deleted' ) )
-			)
-		);
-		exit;
-	}
-
-	if ( isset( $_GET['table_cron_deleted'] ) ) {
-		$deleted_count = absint( $_GET['table_cron_deleted'] );
-		if ( $deleted_count > 0 ) {
-			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(
-				sprintf(
-					/* translators: %d: number of deleted cron tasks. */
-					_n( '%d task deleted.', '%d tasks deleted.', $deleted_count, 'table-cron' ),
-					$deleted_count
-				)
-			) . '</p></div>';
 		}
 	}
 
