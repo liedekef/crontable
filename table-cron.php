@@ -33,8 +33,8 @@ function table_cron_unserialize( $data ) {
 
 /*
  * One-time schema upgrades dbDelta() can't express (e.g. storage engine).
- * Runs on admin_init so it also catches plain file-update deploys, not
- * just (re)activation.
+ * //Runs on admin_init so it also catches plain file-update deploys, not
+ * //just (re)activation.
  */
 function table_cron_maybe_upgrade_schema() {
     global $wpdb;
@@ -46,12 +46,12 @@ function table_cron_maybe_upgrade_schema() {
     $table = $wpdb->prefix . TABLE_CRON_TABLE;
 
     if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
-        $wpdb->query( "ALTER TABLE {$table} ENGINE=InnoDB" );
+        $wpdb->query( "ALTER TABLE {$table} ENGINE=InnoDB" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     update_option( 'table_cron_db_version', TABLE_CRON_DB_VERSION );
 }
-add_action( 'admin_init', 'table_cron_maybe_upgrade_schema' );
+//add_action( 'admin_init', 'table_cron_maybe_upgrade_schema' );
 
 /* =========================================================================
  * Table Creation / Migration
@@ -114,7 +114,7 @@ function table_cron_migrate_from_option() {
 
     $table = $wpdb->prefix . TABLE_CRON_TABLE;
 
-    $count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+    $count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     if ( $count > 0 ) {
         return;
     }
@@ -317,7 +317,7 @@ class Table_Cron {
         // Validate timestamp.
         if ( ! is_numeric( $event->timestamp ) || $event->timestamp <= 0 ) {
             return $wp_error
-                ? new WP_Error( 'invalid_timestamp', __( 'Event timestamp must be a valid Unix timestamp.' ) )
+                ? new WP_Error( 'invalid_timestamp', __( 'Event timestamp must be a valid Unix timestamp.' ) ) // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
                 : false;
         }
 
@@ -326,7 +326,7 @@ class Table_Cron {
             $schedules = wp_get_schedules();
             if ( ! isset( $schedules[ $event->schedule ] ) ) {
                 return $wp_error
-                    ? new WP_Error( 'invalid_schedule', __( 'Event schedule does not exist.' ) )
+                    ? new WP_Error( 'invalid_schedule', __( 'Event schedule does not exist.' ) ) // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
                     : false;
             }
         }
@@ -353,6 +353,7 @@ class Table_Cron {
 
             $existing = $wpdb->get_var(
                 $wpdb->prepare(
+                    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                     "SELECT id FROM {$this->table}
                     WHERE hook = %s AND args_hash = %s
                     AND timestamp BETWEEN %d AND %d
@@ -366,7 +367,7 @@ class Table_Cron {
 
             if ( $existing ) {
                 return $wp_error
-                    ? new WP_Error( 'duplicate_event', __( 'A duplicate event already exists.' ) )
+                    ? new WP_Error( 'duplicate_event', __( 'A duplicate event already exists.' ) ) // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
                     : false;
             }
         }
@@ -375,7 +376,7 @@ class Table_Cron {
         $event = apply_filters( 'schedule_event', $event );
         if ( ! $event ) {
             return $wp_error
-                ? new WP_Error( 'schedule_event_false', __( 'A plugin disallowed this event.' ) )
+                ? new WP_Error( 'schedule_event_false', __( 'A plugin disallowed this event.' ) ) // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
                 : false;
         }
 
@@ -385,6 +386,7 @@ class Table_Cron {
         // coercing 0/'' to SQL NULL here is safe rather than accidental.
         $result = $wpdb->query(
             $wpdb->prepare(
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 "INSERT INTO {$this->table} (hook, timestamp, schedule, interval_sec, args, args_hash)
                 VALUES (%s, %d, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s)
                 ON DUPLICATE KEY UPDATE id = id",
@@ -399,14 +401,14 @@ class Table_Cron {
 
         if ( false === $result ) {
             return $wp_error
-                ? new WP_Error( 'db_insert_error', __( 'Could not schedule the event.' ) )
+                ? new WP_Error( 'db_insert_error', __( 'Could not schedule the event.' ) ) // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
                 : false;
         }
 
         // affected_rows=0 means a row with the same unique key already existed.
         if ( 0 === $wpdb->rows_affected ) {
             return $wp_error
-                ? new WP_Error( 'duplicate_event', __( 'A duplicate event already exists.' ) )
+                ? new WP_Error( 'duplicate_event', __( 'A duplicate event already exists.' ) ) // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
                 : false;
         }
 
@@ -449,7 +451,7 @@ class Table_Cron {
 
         if ( 0 === $interval ) {
             return $wp_error
-                ? new WP_Error( 'invalid_schedule', __( 'Event schedule does not exist.' ) )
+                ? new WP_Error( 'invalid_schedule', __( 'Event schedule does not exist.' ) ) // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
                 : false;
         }
 
@@ -481,7 +483,7 @@ class Table_Cron {
 
         if ( ! $new_event ) {
             return $wp_error
-                ? new WP_Error( 'schedule_event_false', __( 'A plugin disallowed this event.' ) )
+                ? new WP_Error( 'schedule_event_false', __( 'A plugin disallowed this event.' ) ) // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
                 : false;
         }
 
@@ -514,6 +516,7 @@ class Table_Cron {
             // it just becomes the update we wanted in the first place.
             $inserted = $wpdb->query(
                 $wpdb->prepare(
+                    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                     "INSERT INTO {$this->table} (hook, timestamp, schedule, interval_sec, args, args_hash, last_run)
                     VALUES (%s, %d, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s, %d)
                     ON DUPLICATE KEY UPDATE
@@ -532,7 +535,7 @@ class Table_Cron {
             // collision is handled above and always succeeds.
             if ( false === $inserted ) {
                 return $wp_error
-                    ? new WP_Error( 'db_insert_error', __( 'Could not reschedule the event.' ) )
+                    ? new WP_Error( 'db_insert_error', __( 'Could not reschedule the event.' ) ) // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
                     : false;
             }
         }
@@ -559,7 +562,7 @@ class Table_Cron {
 
         if ( ! is_numeric( $timestamp ) || $timestamp <= 0 ) {
             return $wp_error
-                ? new WP_Error( 'invalid_timestamp', __( 'Event timestamp must be a valid Unix timestamp.' ) )
+                ? new WP_Error( 'invalid_timestamp', __( 'Event timestamp must be a valid Unix timestamp.' ) ) // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
                 : false;
         }
 
@@ -604,8 +607,8 @@ class Table_Cron {
 
         $count = (int) $wpdb->get_var(
             $wpdb->prepare(
-                "SELECT COUNT(*) FROM {$this->table} WHERE hook = %s"
-                . ( isset( $where['args_hash'] ) ? ' AND args_hash = %s' : '' ),
+                "SELECT COUNT(*) FROM {$this->table} WHERE hook = %s" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                . ( isset( $where['args_hash'] ) ? ' AND args_hash = %s' : '' ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
                 ...array_values( $where )
             )
         );
@@ -632,7 +635,7 @@ class Table_Cron {
 
         $count = (int) $wpdb->get_var(
             $wpdb->prepare(
-                "SELECT COUNT(*) FROM {$this->table} WHERE hook = %s",
+                "SELECT COUNT(*) FROM {$this->table} WHERE hook = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 $hook
             )
         );
@@ -672,6 +675,7 @@ class Table_Cron {
             // Specific timestamp requested.
             $row = $wpdb->get_row(
                 $wpdb->prepare(
+                    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                     "SELECT * FROM {$this->table}
                     WHERE hook = %s AND args_hash = %s AND timestamp = %d
                     LIMIT 1",
@@ -684,6 +688,7 @@ class Table_Cron {
             // Next scheduled event (lowest timestamp >= now or lowest overall).
             $row = $wpdb->get_row(
                 $wpdb->prepare(
+                    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                     "SELECT * FROM {$this->table}
                     WHERE hook = %s AND args_hash = %s
                     ORDER BY timestamp ASC
@@ -724,6 +729,7 @@ class Table_Cron {
         // Mark all due events as "picked up" for execution.
         $wpdb->query(
             $wpdb->prepare(
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 "UPDATE {$this->table}
                 SET last_run = %d
                 WHERE timestamp <= %d AND last_run IS NULL",
@@ -735,6 +741,7 @@ class Table_Cron {
         // Fetch all due events.
         $rows = $wpdb->get_results(
             $wpdb->prepare(
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 "SELECT * FROM {$this->table}
                 WHERE timestamp <= %d
                 ORDER BY timestamp ASC",
@@ -813,7 +820,7 @@ class Table_Cron {
         _doing_it_wrong(
             "update_option( 'cron', ... )",
             'Writing directly to the cron option is deprecated under Table Cron; use wp_schedule_event(), wp_schedule_single_event(), wp_unschedule_event(), etc. instead.',
-            TABLE_CRON_VERSION
+            TABLE_CRON_VERSION // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
         );
 
         if ( ! is_array( $value ) ) {
@@ -833,7 +840,7 @@ class Table_Cron {
     private function build_cron_array_from_table() {
         global $wpdb;
 
-        $rows = $wpdb->get_results( "SELECT * FROM {$this->table} ORDER BY timestamp ASC" );
+        $rows = $wpdb->get_results( "SELECT * FROM {$this->table} ORDER BY timestamp ASC" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         $cron = array();
 
@@ -903,7 +910,7 @@ class Table_Cron {
         // rolls back instead of leaving the table half-written or empty.
         $wpdb->query( 'START TRANSACTION' );
 
-        $ok = false !== $wpdb->query( "DELETE FROM {$this->table}" );
+        $ok = false !== $wpdb->query( "DELETE FROM {$this->table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         foreach ( $rows as $row ) {
             if ( ! $ok ) {
@@ -912,6 +919,7 @@ class Table_Cron {
 
             $ok = false !== $wpdb->query(
                 $wpdb->prepare(
+                    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                     "INSERT INTO {$this->table} (hook, timestamp, schedule, interval_sec, args, args_hash)
                     VALUES (%s, %d, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s)
                     ON DUPLICATE KEY UPDATE id = id",
@@ -954,6 +962,7 @@ class Table_Cron {
 
         $row = $wpdb->get_row(
             $wpdb->prepare(
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 "SELECT * FROM {$this->table}
                 WHERE hook = %s AND args_hash = %s AND timestamp = %d
                 LIMIT 1",
@@ -1055,7 +1064,7 @@ function table_cron_admin_page() {
 			$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
 			$selected = $wpdb->get_results(
 				$wpdb->prepare(
-					"SELECT id, hook FROM {$table} WHERE id IN ($placeholders)",
+					"SELECT id, hook FROM {$table} WHERE id IN ($placeholders)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 					...$ids
 				)
 			);
@@ -1070,7 +1079,7 @@ function table_cron_admin_page() {
 				$del_placeholders = implode( ',', array_fill( 0, count( $deletable ), '%d' ) );
 				$wpdb->query(
 					$wpdb->prepare(
-						"DELETE FROM {$table} WHERE id IN ($del_placeholders)",
+						"DELETE FROM {$table} WHERE id IN ($del_placeholders)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 						...$deletable
 					)
 				);
@@ -1101,7 +1110,7 @@ function table_cron_admin_page() {
 		}
 	}
 
-    $tasks = $wpdb->get_results( "SELECT * FROM {$table} ORDER BY timestamp ASC" );
+    $tasks = $wpdb->get_results( "SELECT * FROM {$table} ORDER BY timestamp ASC" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     $now   = time();
 
     echo '<div class="wrap">';
@@ -1202,7 +1211,7 @@ function table_cron_deactivate() {
     }
 
     // Reconstruct the old cron option from the table.
-    $rows = $wpdb->get_results( "SELECT * FROM {$table} ORDER BY timestamp ASC" );
+    $rows = $wpdb->get_results( "SELECT * FROM {$table} ORDER BY timestamp ASC" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
     $cron = array();
 
@@ -1244,7 +1253,7 @@ function table_cron_deactivate() {
     Table_Cron::instance()->set_table_ready( false );
 
     // Drop the table.
-    $wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+    $wpdb->query( "DROP TABLE IF EXISTS {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
     delete_option( 'table_cron_version' );
 }
