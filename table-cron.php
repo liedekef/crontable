@@ -1127,7 +1127,7 @@ function table_cron_admin_page() {
 	wp_nonce_field( 'table_cron_bulk' );
     echo '<table class="wp-list-table widefat fixed striped">';
     echo '<thead><tr>';
-    echo '<td style="width:30px"><input type="checkbox" id="cb-select-all" /></td>';
+    echo '<td style="width:30px" class="check-column"><input type="checkbox" id="cb-select-all-1" /></td>';
     echo '<th style="width:30px">' . esc_html__( 'ID', 'table-cron' ) . '</th>';
     echo '<th>' . esc_html__( 'Hook', 'table-cron' ) . '</th>';
     echo '<th>' . esc_html__( 'Scheduled For (UTC)', 'table-cron' ) . '</th>';
@@ -1147,7 +1147,7 @@ function table_cron_admin_page() {
 		if ( $core ) {
 			echo '<td><input type="checkbox" disabled="disabled" title="' . esc_attr__( 'WordPress core event — cannot be deleted.', 'table-cron' ) . '" /></td>';
 		} else {
-			echo '<td><input type="checkbox" name="task_ids[]" value="' . esc_attr( $task->id ) . '" /></td>';
+			echo '<th class="check-column"><input type="checkbox" name="task_ids[]" value="' . esc_attr( $task->id ) . '" /></td>';
 		}
         echo '<td>' . esc_html( $task->id ) . '</td>';
         echo '<td><code>' . esc_html( $task->hook ) . '</code>';
