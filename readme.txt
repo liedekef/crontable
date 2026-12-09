@@ -1,9 +1,9 @@
-=== WP-Crontable ===
+=== CronTable ===
 Contributors: liedekef
 Tags: cron, scheduling, performance, database
 Requires at least: 7.0
 Tested up to: 7.2
-Requires PHP: 8.1
+Requires PHP: 8.2
 Stable tag: 1.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -14,7 +14,7 @@ Replaces WordPress's option-based cron storage with a dedicated database table f
 
 WordPress stores all scheduled cron events in a single serialized row in `wp_options`. This causes concurrency issues, makes debugging difficult, and can lead to silently lost events.
 
-Table Cron solves this by intercepting all cron operations via the official `pre_*` filters and storing each event as its own row in a dedicated database table.
+CronTable solves this by intercepting all cron operations via the official `pre_*` filters and storing each event as its own row in a dedicated database table.
 
 **Features:**
 
@@ -29,7 +29,7 @@ Table Cron solves this by intercepting all cron operations via the official `pre
 
 == Installation ==
 
-1. Upload the `wp-crontable` folder to `/wp-content/plugins/`.
+1. Upload the `crontable` folder to `/wp-content/plugins/`.
 2. Activate the plugin through the Plugins menu.
 3. Existing cron events are automatically migrated into the table.
 
