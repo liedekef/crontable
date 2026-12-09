@@ -1,4 +1,4 @@
-# Table Cron
+# WP-Crontable
 
 Replaces WordPress's option-based cron storage with a dedicated database table for proper task tracking.
 
@@ -38,7 +38,7 @@ Table Cron tries to solve this by storing each event as its own row in a dedicat
 
 ## Installation
 
-1. Upload the `table-cron` folder to `/wp-content/plugins/`.
+1. Upload the `wp-crontable` folder to `/wp-content/plugins/`.
 2. Activate the plugin through the Plugins menu.
 3. Done — existing cron events are automatically migrated.
 

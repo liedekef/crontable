@@ -1,8 +1,8 @@
-=== Table Cron ===
+=== WP-Crontable ===
 Contributors: liedekef
 Tags: cron, scheduling, performance, database
-Requires at least: 6.0
-Tested up to: 7.0
+Requires at least: 7.0
+Tested up to: 7.1
 Requires PHP: 8.1
 Stable tag: 1.0.0
 License: GPLv2 or later
@@ -29,7 +29,7 @@ Table Cron solves this by intercepting all cron operations via the official `pre
 
 == Installation ==
 
-1. Upload the `table-cron` folder to `/wp-content/plugins/`.
+1. Upload the `wp-crontable` folder to `/wp-content/plugins/`.
 2. Activate the plugin through the Plugins menu.
 3. Existing cron events are automatically migrated into the table.
 

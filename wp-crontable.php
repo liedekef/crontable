@@ -1,11 +1,11 @@
 <?php
 /*
- * Plugin Name: Table Cron
+ * Plugin Name: WP-Crontable
  * Description: Replaces WordPress's option-based cron storage with a dedicated database table for proper task tracking.
  * Version:     1.0.0
  * Author:      liedekef
  * License:     GPL-2.0
- * Text Domain: table-cron
+ * Text Domain: wp-crontable
  *
  * Intercepts all cron operations via the official pre_* filters and stores
  * individual scheduled events in a dedicated database table instead of a
@@ -935,7 +935,7 @@ class Table_Cron {
 
         if ( ! $ok ) {
             $wpdb->query( 'ROLLBACK' );
-            error_log( 'table-cron: cron sync failed and was rolled back: ' . $wpdb->last_error );
+            error_log( 'wp-crontable: cron sync failed and was rolled back: ' . $wpdb->last_error );
             return;
         }
 
@@ -1035,10 +1035,10 @@ function table_cron_get_core_hooks() {
 
 function table_cron_admin_menu() {
     add_management_page(
-        __( 'Cron Tasks', 'table-cron' ),
-        __( 'Cron Tasks', 'table-cron' ),
+        __( 'Cron Tasks', 'wp-crontable' ),
+        __( 'Cron Tasks', 'wp-crontable' ),
         'manage_options',
-        'table-cron',
+        'wp-crontable',
         'table_cron_admin_page'
     );
 }
@@ -1103,7 +1103,7 @@ function table_cron_admin_page() {
 			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(
 				sprintf(
 					/* translators: %d: number of deleted cron tasks. */
-					_n( '%d task deleted.', '%d tasks deleted.', $deleted_count, 'table-cron' ),
+					_n( '%d task deleted.', '%d tasks deleted.', $deleted_count, 'wp-crontable' ),
 					$deleted_count
 				)
 			) . '</p></div>';
@@ -1114,11 +1114,11 @@ function table_cron_admin_page() {
     $now   = time();
 
     echo '<div class="wrap">';
-    echo '<h1>' . esc_html__( 'Scheduled Cron Tasks', 'table-cron' ) . '</h1>';
+    echo '<h1>' . esc_html__( 'Scheduled Cron Tasks', 'wp-crontable' ) . '</h1>';
 
     // this should not be possible ...
     if ( empty( $tasks ) ) {
-        echo '<p>' . esc_html__( 'No cron tasks scheduled.', 'table-cron' ) . '</p>';
+        echo '<p>' . esc_html__( 'No cron tasks scheduled.', 'wp-crontable' ) . '</p>';
         echo '</div>';
         return;
     }
@@ -1128,39 +1128,39 @@ function table_cron_admin_page() {
     echo '<table class="wp-list-table widefat fixed striped">';
     echo '<thead><tr>';
     echo '<td style="width:30px" class="check-column"><input type="checkbox" id="cb-select-all-1" /></td>';
-    echo '<th style="width:30px">' . esc_html__( 'ID', 'table-cron' ) . '</th>';
-    echo '<th>' . esc_html__( 'Hook', 'table-cron' ) . '</th>';
-    echo '<th>' . esc_html__( 'Scheduled For (UTC)', 'table-cron' ) . '</th>';
-    echo '<th>' . esc_html__( 'Schedule', 'table-cron' ) . '</th>';
-    echo '<th>' . esc_html__( 'Interval', 'table-cron' ) . '</th>';
-    echo '<th>' . esc_html__( 'Last Run', 'table-cron' ) . '</th>';
-    echo '<th>' . esc_html__( 'Arguments', 'table-cron' ) . '</th>';
+    echo '<th style="width:30px">' . esc_html__( 'ID', 'wp-crontable' ) . '</th>';
+    echo '<th>' . esc_html__( 'Hook', 'wp-crontable' ) . '</th>';
+    echo '<th>' . esc_html__( 'Scheduled For (UTC)', 'wp-crontable' ) . '</th>';
+    echo '<th>' . esc_html__( 'Schedule', 'wp-crontable' ) . '</th>';
+    echo '<th>' . esc_html__( 'Interval', 'wp-crontable' ) . '</th>';
+    echo '<th>' . esc_html__( 'Last Run', 'wp-crontable' ) . '</th>';
+    echo '<th>' . esc_html__( 'Arguments', 'wp-crontable' ) . '</th>';
     echo '</tr></thead><tbody>';
 
     foreach ( $tasks as $task ) {
         $ts      = (int) $task->timestamp;
         $overdue = $ts <= $now;
-        $class   = $overdue ? 'table-cron-overdue' : '';
+        $class   = $overdue ? 'wp-crontable-overdue' : '';
         $core    = in_array( $task->hook, $core_hooks, true );
 
         echo '<tr class="' . esc_attr( $class ) . '">';
 		if ( $core ) {
-			echo '<td><input type="checkbox" disabled="disabled" title="' . esc_attr__( 'WordPress core event — cannot be deleted.', 'table-cron' ) . '" /></td>';
+			echo '<td><input type="checkbox" disabled="disabled" title="' . esc_attr__( 'WordPress core event — cannot be deleted.', 'wp-crontable' ) . '" /></td>';
 		} else {
 			echo '<th class="check-column"><input type="checkbox" name="task_ids[]" value="' . esc_attr( $task->id ) . '" /></td>';
 		}
         echo '<td>' . esc_html( $task->id ) . '</td>';
         echo '<td><code>' . esc_html( $task->hook ) . '</code>';
 		if ( $core ) {
-			echo ' <span class="dashicons dashicons-lock" style="color:#999" title="' . esc_attr__( 'WordPress core event', 'table-cron' ) . '"></span>';
+			echo ' <span class="dashicons dashicons-lock" style="color:#999" title="' . esc_attr__( 'WordPress core event', 'wp-crontable' ) . '"></span>';
 		}
 		echo '</td>';
         echo '<td>' . esc_html( gmdate( 'Y-m-d H:i:s', $ts ) );
         if ( $overdue ) {
-            echo ' <span style="color:#a00">(' . esc_html__( 'overdue', 'table-cron' ) . ')</span>';
+            echo ' <span style="color:#a00">(' . esc_html__( 'overdue', 'wp-crontable' ) . ')</span>';
         }
         echo '</td>';
-        echo '<td>' . esc_html( $task->schedule ? ( isset( $schedules[ $task->schedule ] ) ? $schedules[ $task->schedule ]['display'] : $task->schedule ) : __( 'once', 'table-cron' ) ) . '</td>';
+        echo '<td>' . esc_html( $task->schedule ? ( isset( $schedules[ $task->schedule ] ) ? $schedules[ $task->schedule ]['display'] : $task->schedule ) : __( 'once', 'wp-crontable' ) ) . '</td>';
         echo '<td>' . ( ! empty( $task->interval_sec ) ? esc_html( human_time_diff( 0, $task->interval_sec ) ) : '&mdash;' ) . '</td>';
         echo '<td>' . ( $task->last_run ? esc_html( gmdate( 'Y-m-d H:i:s', (int) $task->last_run ) ) : '&mdash;' ) . '</td>';
         $args = table_cron_unserialize( $task->args );
@@ -1172,15 +1172,15 @@ function table_cron_admin_page() {
 
     echo '<p class="description">' . esc_html( sprintf(
         /* translators: %d: number of scheduled cron tasks. */
-        __( '%d total tasks. Overdue tasks have passed their scheduled execution time.', 'table-cron' ),
+        __( '%d total tasks. Overdue tasks have passed their scheduled execution time.', 'wp-crontable' ),
         count( $tasks )
     ) ) . '</p>';
 
     echo '<div style="margin-top:10px">';
 	echo '<select name="table_cron_action">';
-	echo '<option value="delete">' . esc_html__( 'Delete Selected', 'table-cron' ) . '</option>';
+	echo '<option value="delete">' . esc_html__( 'Delete Selected', 'wp-crontable' ) . '</option>';
 	echo '</select> ';
-	echo '<input type="submit" class="button" value="' . esc_attr__( 'Apply', 'table-cron' ) . '" />';
+	echo '<input type="submit" class="button" value="' . esc_attr__( 'Apply', 'wp-crontable' ) . '" />';
 	echo '</div>';
 
 	echo '</form>';
