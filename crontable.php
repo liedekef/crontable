@@ -88,7 +88,7 @@ function crontable_create_table() {
 
     if ( $created ) {
         // set the instanciated table_ready var to true
-        Table_Cron::instance()->set_table_ready( true );
+        CronTable::instance()->set_table_ready( true );
         crontable_migrate_from_option();
         update_option( 'crontable_version', CRONTABLE_VERSION );
     }
@@ -204,9 +204,9 @@ add_action( 'init', 'crontable_schema_check' );
  * =========================================================================
  */
 
-class Table_Cron {
+class CronTable {
 
-    /* @var Table_Cron|null */
+    /* @var CronTable|null */
     private static $instance = null;
 
     /* @var string Fully-qualified table name. */
@@ -812,7 +812,7 @@ class Table_Cron {
 
         _doing_it_wrong(
             "update_option( 'cron', ... )",
-            'Writing directly to the cron option is deprecated under Table Cron; use wp_schedule_event(), wp_schedule_single_event(), wp_unschedule_event(), etc. instead.',
+            'Writing directly to the cron option is deprecated under CronTable; use wp_schedule_event(), wp_schedule_single_event(), wp_unschedule_event(), etc. instead.',
             CRONTABLE_VERSION // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
         );
 
@@ -1238,12 +1238,12 @@ function crontable_deactivate() {
         array( '%s' ), array( '%s' )
     );
 
-    // The Table_Cron singleton was already instantiated earlier in this
+    // The CronTable singleton was already instantiated earlier in this
     // request and may have cached table_ready = true. Without this, a
     // later filter call in the same request (e.g. _wp_cron() on
     // 'shutdown') would still trust that stale cache and query the table
     // we just dropped causing a minor php error upon deactivation.
-    Table_Cron::instance()->set_table_ready( false );
+    CronTable::instance()->set_table_ready( false );
 
     // Drop the table.
     $wpdb->query( "DROP TABLE IF EXISTS {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -1258,7 +1258,7 @@ function crontable_deactivate() {
 
 // Instantiate the interceptor early so filters are registered before any
 // cron operations (e.g. WP-CLI commands, plugin schedulers on init).
-Table_Cron::instance();
+CronTable::instance();
 
 // Admin tools page.
 if ( is_admin() ) {
