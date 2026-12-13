@@ -90,7 +90,7 @@ function crontable_create_table() {
     if ( ! crontable_migrate_from_option() ) {
         // Table is empty here, so dropping it loses nothing. Keeps the invariant:
         // table exists => migration complete (even if the engine isn't InnoDB).
-        $wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+        $wpdb->query( "DROP TABLE IF EXISTS {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         return false;
     }
 
