@@ -64,7 +64,7 @@ function crontable_create_table() {
 
     $sql = "CREATE TABLE {$table} (
         id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-        hook          VARCHAR(255)    NOT NULL DEFAULT '',
+        hook          VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '',
         timestamp     BIGINT UNSIGNED NOT NULL DEFAULT 0,
         schedule      VARCHAR(255)    DEFAULT NULL,
         interval_sec  INT UNSIGNED    DEFAULT NULL,
@@ -81,19 +81,22 @@ function crontable_create_table() {
     dbDelta( $sql );
 
     crontable_maybe_upgrade_schema();
-
-    $created = ( $wpdb->get_var(
-        $wpdb->prepare( 'SHOW TABLES LIKE %s', $table )
-    ) === $table );
-
-    if ( $created ) {
-        // set the instanciated table_ready var to true
-        CronTable::instance()->set_table_ready( true );
-        crontable_migrate_from_option();
-        update_option( 'crontable_version', CRONTABLE_VERSION );
+    if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+        return false;
     }
 
-    return $created;
+    // Option stays authoritative until the migration has committed.
+    CronTable::instance()->set_table_ready( false );
+    if ( ! crontable_migrate_from_option() ) {
+        // Table is empty here, so dropping it loses nothing. Keeps the invariant:
+        // table exists => migration complete (even if the engine isn't InnoDB).
+        $wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+        return false;
+    }
+
+    CronTable::instance()->set_table_ready( true );
+    update_option( 'crontable_version', CRONTABLE_VERSION );
+    return true;
 }
 
 /*
@@ -157,12 +160,18 @@ function crontable_migrate_from_option() {
     }
 
     if ( empty( $rows ) ) {
-        return;
+        return true;
     }
 
+    $wpdb->query( 'START TRANSACTION' );
     foreach ( $rows as $row ) {
-        $wpdb->insert( $table, $row );
+        if ( false === $wpdb->insert( $table, $row ) ) {
+            error_log( sprintf( 'crontable: migration failed on hook "%s": %s', $row['hook'], $wpdb->last_error ) );
+            $wpdb->query( 'ROLLBACK' );
+            return false;
+        }
     }
+    $wpdb->query( 'COMMIT' );
 
     // Leave a minimal placeholder in the legacy `cron` option so WP core
     // does not complain about a missing option. We can't call update_option()
@@ -174,6 +183,8 @@ function crontable_migrate_from_option() {
         array( 'option_name' => 'cron' ),
         array( '%s' ), array( '%s' )
     );
+
+    return true;
 }
 
 /*
@@ -1188,7 +1199,13 @@ function crontable_admin_page() {
 register_activation_hook( __FILE__, 'crontable_activate' );
 
 function crontable_activate() {
-    crontable_create_table();
+    if ( ! crontable_create_table() ) {
+        wp_die(
+            esc_html__( 'CronTable could not migrate the existing cron events, so it was not activated. No cron data was changed; see the PHP error log.', 'crontable' ),
+            '',
+            array( 'back_link' => true )
+        );
+    }
 }
 
 register_deactivation_hook( __FILE__, 'crontable_deactivate' );
@@ -1229,25 +1246,26 @@ function crontable_deactivate() {
 
     $cron['version'] = 2;
 
-    // Write directly to wp_options to bypass our pre_update_option_cron
-    // filter, which would sync back to the table we are about to drop.
-    $wpdb->update(
-        $wpdb->options,
-        array( 'option_value' => serialize( $cron ) ),
-        array( 'option_name' => 'cron' ),
-        array( '%s' ), array( '%s' )
+    $written = $wpdb->query(
+        $wpdb->prepare(
+            "INSERT INTO {$wpdb->options} (option_name, option_value, autoload)
+             VALUES (%s, %s, 'yes')
+             ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)",
+            'cron',
+            serialize( $cron )
+        )
     );
 
-    // The CronTable singleton was already instantiated earlier in this
-    // request and may have cached table_ready = true. Without this, a
-    // later filter call in the same request (e.g. _wp_cron() on
-    // 'shutdown') would still trust that stale cache and query the table
-    // we just dropped causing a minor php error upon deactivation.
+    if ( false === $written ) {
+        error_log( 'crontable: write-back to wp_options failed, keeping table: ' . $wpdb->last_error );
+        return; // never drop the table unless the data is safe elsewhere
+    }
+
+    wp_cache_delete( 'alloptions', 'options' ); // direct SQL bypasses the object cache
+    wp_cache_delete( 'cron', 'options' );
+
     CronTable::instance()->set_table_ready( false );
-
-    // Drop the table.
     $wpdb->query( "DROP TABLE IF EXISTS {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
     delete_option( 'crontable_version' );
 }
 
