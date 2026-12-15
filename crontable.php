@@ -87,9 +87,7 @@ function crontable_create_table() {
 
     // Option stays authoritative until the migration has committed.
     CronTable::instance()->set_table_ready( false );
-    if ( ! crontable_migrate_from_option() ) {
-        // Table is empty here, so dropping it loses nothing. Keeps the invariant:
-        // table exists => migration complete (even if the engine isn't InnoDB).
+    if ( false === crontable_migrate_from_option() ) {
         $wpdb->query( "DROP TABLE IF EXISTS {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         return false;
     }
@@ -112,7 +110,7 @@ function crontable_migrate_from_option() {
 
     $count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     if ( $count > 0 ) {
-        return;
+        return true;
     }
 
     // Read the raw option value directly from wp_options to bypass
@@ -126,7 +124,7 @@ function crontable_migrate_from_option() {
     );
     $cron = maybe_unserialize( $raw );
     if ( ! is_array( $cron ) ) {
-        return;
+        return true;
     }
 
     unset( $cron['version'] );
